@@ -1329,31 +1329,7 @@ class MainWindow(QMainWindow):
         hdr.addWidget(btn_learn)
         root.addLayout(hdr)
 
-        # 5-check real readiness strip (2 rows x 3 columns card)
-        checks_card = QFrame()
-        checks_card.setProperty("card", True)
-        checks_grid = QGridLayout(checks_card)
-        checks_grid.setContentsMargins(8, 6, 8, 6)
-        checks_grid.setSpacing(6)
-
         self.check_labels: Dict[str, QLabel] = {}
-        for idx, code in enumerate(["QR", "UV", "PKG", "OCR", "SEAL"]):
-            lbl = QLabel()
-            lbl.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
-            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            lbl.setMinimumHeight(22)
-            self.check_labels[code] = lbl
-            checks_grid.addWidget(lbl, idx // 3, idx % 3)
-
-        self.btn_uv_pair = QPushButton("🔆 +UV")
-        self.btn_uv_pair.setProperty("role", "secondary")
-        self.btn_uv_pair.setFixedHeight(24)
-        self.btn_uv_pair.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
-        self.btn_uv_pair.setToolTip("Optional: attach a 365nm UV frame photo")
-        self.btn_uv_pair.clicked.connect(self.load_uv_frame_dialog)
-        checks_grid.addWidget(self.btn_uv_pair, 1, 2)
-        root.addWidget(checks_card)
 
         # Preview card
         cam_card = QFrame()
@@ -1374,7 +1350,7 @@ class MainWindow(QMainWindow):
         # Primary action row
         act = QHBoxLayout()
         act.setSpacing(6)
-        self.scan_button = QPushButton("▶  5-POINT SCAN")
+        self.scan_button = QPushButton("▶  SCAN")
         self.scan_button.setProperty("role", "scan")
         self.scan_button.setMinimumHeight(44)
         self.scan_button.clicked.connect(self.start_scan)
@@ -1391,16 +1367,9 @@ class MainWindow(QMainWindow):
         self.btn_live_cam.clicked.connect(self.camera_thread.clear_loaded_images)
         self.btn_live_cam.hide()
 
-        self.btn_enroll_ref = QPushButton("📌 Ref")
-        self.btn_enroll_ref.setProperty("role", "secondary")
-        self.btn_enroll_ref.setFixedSize(52, 44)
-        self.btn_enroll_ref.setToolTip("Enroll current genuine image as packaging reference template")
-        self.btn_enroll_ref.clicked.connect(self.enroll_current_reference)
-
         act.addWidget(self.scan_button, stretch=1)
         act.addWidget(self.btn_load_img)
         act.addWidget(self.btn_live_cam)
-        act.addWidget(self.btn_enroll_ref)
         root.addLayout(act)
 
         # Bottom navigation bar
@@ -1459,74 +1428,78 @@ class MainWindow(QMainWindow):
                 f"border-radius: 4px; padding: 3px 6px;"
             )
 
-    # ─── Screen 1: Scan Results ───────────────────────────────────────────────
+    # ─── Screen 1: Scan Results (Original/Counterfeit + Real OCR only) ────────
     def setup_results_screen(self):
         screen = QWidget()
         root = QVBoxLayout(screen)
         root.setContentsMargins(10, 8, 10, 8)
-        root.setSpacing(8)
+        root.setSpacing(6)
 
-        self.result_verdict = QLabel("INSPECTION READY")
-        self.result_verdict.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+        self.result_verdict = QLabel("✔  ORIGINAL")
+        self.result_verdict.setFont(QFont("Segoe UI", 15, QFont.Weight.Bold))
         self.result_verdict.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.result_verdict.setMinimumHeight(34)
+        self.result_verdict.setMinimumHeight(42)
         root.addWidget(self.result_verdict)
 
-        self.guidance_label = QLabel("")
-        self.guidance_label.setFont(QFont("Segoe UI", 8))
-        self.guidance_label.setWordWrap(True)
-        self.guidance_label.setMinimumHeight(28)
-        root.addWidget(self.guidance_label)
+        # Compact 2x2 OCR field cards
+        chips_grid = QGridLayout()
+        chips_grid.setSpacing(5)
+        self.ocr_field_labels: Dict[str, QLabel] = {}
+        for idx, (key, title) in enumerate([
+            ("printed_batch",  "BATCH"),
+            ("printed_expiry", "EXPIRY"),
+            ("dosage",         "DOSAGE"),
+            ("license_no",     "LICENSE"),
+        ]):
+            card = QFrame()
+            card.setStyleSheet(
+                "background-color: #0E1D35; border: 1px solid #1E3A5F; border-radius: 6px;"
+            )
+            cl = QHBoxLayout(card)
+            cl.setContentsMargins(8, 4, 8, 4)
+            cl.setSpacing(6)
+            k_lbl = QLabel(title)
+            k_lbl.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+            k_lbl.setStyleSheet("color: #7FA7C4; border: none;")
+            v_lbl = QLabel("—")
+            v_lbl.setFont(QFont("Segoe UI", 8.5, QFont.Weight.Bold))
+            v_lbl.setStyleSheet("color: #ECF0F1; border: none;")
+            v_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            cl.addWidget(k_lbl)
+            cl.addWidget(v_lbl, stretch=1)
+            self.ocr_field_labels[key] = v_lbl
+            chips_grid.addWidget(card, idx // 2, idx % 2)
+        root.addLayout(chips_grid)
 
-        mid = QHBoxLayout()
-        mid.setSpacing(8)
+        # Extracted OCR text card
+        ocr_card = QFrame()
+        ocr_card.setStyleSheet(
+            "background-color: #091526; border: 1px solid #1E3A5F; border-radius: 7px;"
+        )
+        ocr_vl = QVBoxLayout(ocr_card)
+        ocr_vl.setContentsMargins(8, 5, 8, 6)
+        ocr_vl.setSpacing(3)
 
-        self.result_image = QLabel()
-        self.result_image.setFixedSize(116, 92)
-        self.result_image.setStyleSheet(f"border: 1px solid {ACCENT_BLUE}; border-radius: 5px; background: #000;")
-        self.result_image.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        mid.addWidget(self.result_image)
+        ocr_hdr = QLabel("EXTRACTED OCR TEXT")
+        ocr_hdr.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        ocr_hdr.setStyleSheet("color: #00D4FF; border: none; letter-spacing: 0.6px;")
+        ocr_vl.addWidget(ocr_hdr)
 
-        self.confidence_gauge = CircularConfidenceGauge()
-        mid.addWidget(self.confidence_gauge, alignment=Qt.AlignmentFlag.AlignVCenter)
+        self.ocr_result_box = QTextEdit()
+        self.ocr_result_box.setReadOnly(True)
+        self.ocr_result_box.setFont(QFont("Consolas", 8.5))
+        self.ocr_result_box.setStyleSheet(
+            "background-color: #050B14; color: #D8E8F8; border: none; border-radius: 4px; padding: 4px;"
+        )
+        self.ocr_result_box.setPlaceholderText("OCR extracted text will appear here...")
+        ocr_vl.addWidget(self.ocr_result_box, stretch=1)
+        root.addWidget(ocr_card, stretch=1)
 
-        pillar_scroll = QScrollArea()
-        pillar_scroll.setWidgetResizable(True)
-        pillar_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        pillar_inner = QWidget()
-        p_layout = QVBoxLayout(pillar_inner)
-        p_layout.setContentsMargins(2, 2, 4, 2)
-        p_layout.setSpacing(5)
-
-        self.pillar_keys = ["batch_qr", "covert_uv", "packaging", "typography_ocr", "physical_tamper"]
-        self.pillar_buttons: List[QPushButton] = []
-        for idx, (pkey, short_name) in enumerate(zip(self.pillar_keys, ["1·QR", "2·UV", "3·PKG", "4·OCR", "5·SEAL"])):
-            btn = QPushButton(f"⏳ {short_name}")
-            btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
-            btn.setMinimumHeight(26)
-            btn.setStyleSheet("text-align: left; padding: 5px 8px; border-radius: 5px;")
-            btn.setToolTip("Tap for full inspection telemetry")
-            btn.clicked.connect(lambda _=False, k=pkey: self.show_pillar_detail(k))
-            p_layout.addWidget(btn)
-            self.pillar_buttons.append(btn)
-
-        pillar_scroll.setWidget(pillar_inner)
-        mid.addWidget(pillar_scroll, stretch=1)
-        root.addLayout(mid, stretch=1)
-
-        btns = QHBoxLayout()
-        btns.setSpacing(8)
-        for label, role, slot in [
-            ("📄 Export PDF", "default",   self.export_result),
-            ("💬 Feedback",   "secondary", self.show_feedback_dialog),
-            ("🔄 New Scan",   "default",   lambda: self.stacked_widget.setCurrentIndex(0)),
-        ]:
-            b = QPushButton(label)
-            b.setProperty("role", role)
-            b.setMinimumHeight(34)
-            b.clicked.connect(slot)
-            btns.addWidget(b)
-        root.addLayout(btns)
+        btn_new = QPushButton("🔄  New Scan")
+        btn_new.setProperty("role", "default")
+        btn_new.setMinimumHeight(34)
+        btn_new.clicked.connect(lambda: self.stacked_widget.setCurrentIndex(0))
+        root.addWidget(btn_new)
 
         self.stacked_widget.addWidget(screen)
 
@@ -2231,7 +2204,7 @@ class MainWindow(QMainWindow):
 
     def process_result(self, result: Dict[str, Any]) -> None:
         self.scan_button.setEnabled(True)
-        self.scan_button.setText("▶  START 5-POINT SCAN")
+        self.scan_button.setText("▶  SCAN")
         self._auto_scan_armed = True  # re-arm HAL auto-scan for next item
 
         if "error" in result:
@@ -2249,92 +2222,82 @@ class MainWindow(QMainWindow):
         if result.get("is_counterfeit"):
             self.network_manager.send_lora_alert(result)
 
-        # Verdict banner
-        verdict = result.get("overall_verdict", "INSPECTION COMPLETE")
-        color   = result.get("verdict_color", SUCCESS_GREEN)
+        # Verdict banner: ONLY ORIGINAL or COUNTERFEIT
         decision = result.get("decision_code", "GENUINE")
-        fg = "#08111F" if color in (SUCCESS_GREEN, ALERT_AMBER, NEON_BLUE, "#2ECC71", "#F39C12") else "#FFFFFF"
-        self.result_verdict.setText(verdict)
-        self.result_verdict.setStyleSheet(
-            f"background-color: {color}; color: {fg}; font-weight: bold; "
-            f"border-radius: 7px; padding: 4px; font-size: 10.5pt;"
-        )
-
-        # Guidance strip
-        g_color = SUCCESS_GREEN if decision == "GENUINE" else (ALERT_AMBER if decision in ("PARTIAL_VERIFIED", "EXPIRED") else WARNING_RED)
-        self.guidance_label.setText(result.get("pharmacist_guidance", ""))
-        self.guidance_label.setStyleSheet(
-            f"border: 1px solid {g_color}; border-radius: 5px; padding: 3px 7px; "
-            f"color: {g_color}; font-size: 8pt;"
-        )
-
-        # Annotated photo with clamped real boxes
-        if "image" in result and result["image"]:
-            img = result["image"].copy()
-            painter = QPainter(img)
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            iw, ih = img.width(), img.height()
-            for det in result.get("detections", []):
-                x1, y1, x2, y2 = det["box"]
-                x1 = max(0, min(iw - 1, int(x1)))
-                y1 = max(0, min(ih - 1, int(y1)))
-                x2 = max(x1 + 1, min(iw, int(x2)))
-                y2 = max(y1 + 1, min(ih, int(y2)))
-                cls_label = f"{det.get('class', 'obj')} {det.get('confidence', 0)*100:.0f}%"
-                box_color = WARNING_RED if any(
-                    t in det.get("class", "").lower() for t in ("fake", "counterfeit", "defect", "tamper", "blurry")
-                ) else NEON_BLUE
-                painter.setPen(QPen(QColor(box_color), 2))
-                painter.drawRect(x1, y1, x2 - x1, y2 - y1)
-                tag_y = max(14, y1)
-                painter.fillRect(x1, tag_y - 14, min(iw - x1, len(cls_label) * 7 + 8), 14, QColor("#08111F"))
-                painter.setPen(QColor(box_color))
-                painter.setFont(QFont("Arial", 7, QFont.Weight.Bold))
-                painter.drawText(x1 + 3, tag_y - 3, cls_label)
-            painter.end()
-
-            self.result_image.setPixmap(
-                QPixmap.fromImage(img).scaled(
-                    self.result_image.width(), self.result_image.height(),
-                    Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
-                )
+        is_original = (decision == "GENUINE" and not result.get("is_counterfeit"))
+        if is_original:
+            self.result_verdict.setText("✔  ORIGINAL")
+            self.result_verdict.setStyleSheet(
+                f"background-color: {SUCCESS_GREEN}; color: #08111F; font-weight: bold; "
+                f"border: 2px solid #58E291; border-radius: 8px; padding: 6px; font-size: 15pt;"
             )
-
-        self.confidence_gauge.set_confidence(result.get("confidence", 0.0))
-
-        # 5-Pillar interactive summary buttons
-        pillars = result.get("pillars", {})
-        short_titles = ["1·QR", "2·UV", "3·PKG", "4·OCR", "5·SEAL"]
-        for btn, pkey, stitle in zip(self.pillar_buttons, self.pillar_keys, short_titles):
-            p = pillars.get(pkey, {})
-            st = p.get("status", "UNKNOWN")
-            if st == "PASS":
-                icon, col = "✅", SUCCESS_GREEN
-            elif st in ("WARN", "UNVERIFIED", "UNAVAILABLE", "DISABLED", "EXPIRED"):
-                icon, col = "◐" if st in ("UNVERIFIED", "DISABLED") else "⚠", ALERT_AMBER
-            else:
-                icon, col = "❌", WARNING_RED
-            summary = p.get("verdict_text", st)[:26]
-            btn.setText(f"{icon} {stitle} [{st}] {summary}")
-            btn.setStyleSheet(
-                f"text-align: left; color: {col}; background-color: transparent; "
-                f"border: 1px solid {col}; border-radius: 4px; padding: 3px 6px; font-size: 7.5pt;"
-            )
-
-        # Real audio feedback
-        if decision == "GENUINE":
-            self.speak("Medicine verified genuine.")
-        elif decision == "PARTIAL_VERIFIED":
-            self.speak("Partial verification complete. Inspect unverified sensors.")
-        elif decision == "TAMPERED":
-            self.trigger_buzzer(pattern=[0.3, 0.1, 0.3])
-            self.speak("Warning. Physical tamper detected. Do not dispense.")
-        elif decision == "MISMATCH_FRAUD":
-            self.trigger_buzzer(pattern=[0.2, 0.1, 0.4])
-            self.speak("Warning. Label batch disagrees with QR code.")
+            self.speak("Medicine verified original.")
         else:
+            self.result_verdict.setText("✖  COUNTERFEIT")
+            self.result_verdict.setStyleSheet(
+                f"background-color: {WARNING_RED}; color: #FFFFFF; font-weight: bold; "
+                f"border: 2px solid #FF7668; border-radius: 8px; padding: 6px; font-size: 15pt;"
+            )
             self.trigger_buzzer(pattern=[0.2, 0.1, 0.2, 0.1, 0.4])
-            self.speak("Warning. Verification failed. Quarantine medicine.")
+            self.speak("Warning. Counterfeit medicine detected.")
+
+        # Real OCR field cards + very detailed package breakdown
+        ocr = result.get("pillars", {}).get("typography_ocr", {})
+        qr = result.get("pillars", {}).get("batch_qr", {})
+        for key, lbl in self.ocr_field_labels.items():
+            val = (ocr.get(key) or "").strip()
+            lbl.setText(val if val else "—")
+            lbl.setStyleSheet(
+                f"color: {'#2ECC71' if (val and is_original) else ('#ECF0F1' if val else '#5C7691')}; "
+                "border: none; font-weight: bold;"
+            )
+
+        detail_lines: List[str] = []
+        for label, val in [
+            ("Product",      ocr.get("product_name")),
+            ("Manufacturer", ocr.get("manufacturer")),
+            ("Composition",  ocr.get("composition")),
+            ("Dosage",       ocr.get("dosage")),
+            ("Pack Size",    ocr.get("pack_size")),
+            ("Batch / Lot",  ocr.get("printed_batch")),
+            ("Mfg Date",     ocr.get("mfg_date")),
+            ("Expiry Date",  ocr.get("printed_expiry")),
+            ("MRP / Price",  ocr.get("mrp")),
+            ("License No",   ocr.get("license_no")),
+            ("Storage",      ocr.get("storage")),
+            ("Warnings",     ocr.get("warnings")),
+        ]:
+            if val and str(val).strip():
+                detail_lines.append(f"{label:<13}: {str(val).strip()}")
+
+        if qr.get("gtin") or qr.get("raw_data"):
+            detail_lines.append("─" * 34)
+            if qr.get("gtin"):
+                detail_lines.append(f"{'QR GTIN':<13}: {qr['gtin']}")
+            if qr.get("batch_no"):
+                detail_lines.append(f"{'QR Batch':<13}: {qr['batch_no']}")
+            if qr.get("expiry"):
+                detail_lines.append(f"{'QR Expiry':<13}: {qr['expiry']}")
+            if qr.get("serial"):
+                detail_lines.append(f"{'QR Serial':<13}: {qr['serial']}")
+            if qr.get("country"):
+                detail_lines.append(f"{'Origin':<13}: {qr['country']}")
+
+        eng = ocr.get("ocr_engine", "")
+        conf = ocr.get("mean_confidence", 0.0)
+        if eng or conf:
+            detail_lines.append("─" * 34)
+            detail_lines.append(f"OCR Engine   : {eng} ({conf:.0%} conf)")
+
+        raw_text = (ocr.get("raw_text") or "").strip()
+        if raw_text:
+            detail_lines.append("─" * 34)
+            detail_lines.append("FULL PACKAGE TEXT:")
+            detail_lines.append(raw_text)
+        elif not detail_lines:
+            detail_lines.append(ocr.get("verdict_text", "No OCR text detected."))
+
+        self.ocr_result_box.setPlainText("\n".join(detail_lines))
 
         self.stacked_widget.setCurrentIndex(1)
         self.update_statistics()

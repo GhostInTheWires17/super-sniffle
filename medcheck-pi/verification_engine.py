@@ -1234,38 +1234,52 @@ class TypographyOCREngine:
         api_key = (gemini_api_key or GEMINI_API_KEY or "").strip()
         model = (gemini_model or GEMINI_MODEL or "gemini-2.5-flash").strip()
 
-        if not api_key:
-            return {
-                "pillar": "Automated Label & Typography OCR",
-                "status": "UNAVAILABLE",
-                "score": 0.40,
-                "printed_batch": "",
-                "printed_expiry": "",
-                "dosage": "",
-                "license_no": "",
-                "raw_text": "",
-                "mean_confidence": 0.0,
-                "qr_batch_cross_matched": False,
-                "ocr_engine": "gemini",
-                "verdict_text": "Gemini API key not set (enter in Settings or GEMINI_API_KEY)",
-            }
+        extracted: Dict[str, Any] = {}
+        ocr_engine_used = "local_ocr"
 
-        extracted = self._run_gemini_ocr(image, api_key, model)
-        if extracted.get("error"):
-            return {
-                "pillar": "Automated Label & Typography OCR",
-                "status": "FAIL",
-                "score": 0.20,
-                "printed_batch": "",
-                "printed_expiry": "",
-                "dosage": "",
-                "license_no": "",
-                "raw_text": "",
-                "mean_confidence": 0.0,
-                "qr_batch_cross_matched": False,
-                "ocr_engine": f"gemini:{model}",
-                "verdict_text": f"Gemini OCR error: {extracted['error']}",
-            }
+        if api_key:
+            extracted = self._run_gemini_ocr(image, api_key, model)
+            if not extracted.get("error"):
+                ocr_engine_used = f"gemini:{model}"
+
+        # Automatic real local OCR fallback (RapidOCR / Tesseract / EasyOCR)
+        # when Gemini key is absent or Gemini API returns an error (e.g. 401/offline)
+        if not api_key or extracted.get("error"):
+            if RAPIDOCR_AVAILABLE or PYTESSERACT_AVAILABLE or EASYOCR_AVAILABLE:
+                extracted = self._read_text_multipass(image)
+                ocr_engine_used = "rapidocr" if RAPIDOCR_AVAILABLE else (
+                    "tesseract" if PYTESSERACT_AVAILABLE else "easyocr"
+                )
+            elif not api_key:
+                return {
+                    "pillar": "Automated Label & Typography OCR",
+                    "status": "UNAVAILABLE",
+                    "score": 0.40,
+                    "printed_batch": "",
+                    "printed_expiry": "",
+                    "dosage": "",
+                    "license_no": "",
+                    "raw_text": "",
+                    "mean_confidence": 0.0,
+                    "qr_batch_cross_matched": False,
+                    "ocr_engine": "gemini",
+                    "verdict_text": "Gemini API key not set and no local OCR engine installed",
+                }
+            else:
+                return {
+                    "pillar": "Automated Label & Typography OCR",
+                    "status": "FAIL",
+                    "score": 0.20,
+                    "printed_batch": "",
+                    "printed_expiry": "",
+                    "dosage": "",
+                    "license_no": "",
+                    "raw_text": "",
+                    "mean_confidence": 0.0,
+                    "qr_batch_cross_matched": False,
+                    "ocr_engine": f"gemini:{model}",
+                    "verdict_text": f"Gemini OCR error: {extracted['error']}",
+                }
 
         raw_text      = extracted.get("raw_text", "")
         printed_batch = extracted.get("batch_no", "")
@@ -1313,7 +1327,7 @@ class TypographyOCREngine:
             batch_txt = f"Batch {printed_batch} matches QR" if (clean_print and clean_qr) else (
                 f"Batch {printed_batch}" if printed_batch else f"{len(raw_text.splitlines())} lines read"
             )
-            verdict_text = f"Gemini OCR OK ({batch_txt})"
+            verdict_text = f"OCR OK ({batch_txt})"
 
         return {
             "pillar": "Automated Label & Typography OCR",
@@ -1321,12 +1335,20 @@ class TypographyOCREngine:
             "score": round(score, 3),
             "printed_batch": printed_batch,
             "printed_expiry": printed_exp,
+            "mfg_date": extracted.get("mfg_date", ""),
             "dosage": extracted.get("dosage", ""),
             "license_no": extracted.get("license_no", ""),
+            "product_name": extracted.get("product_name", ""),
+            "manufacturer": extracted.get("manufacturer", ""),
+            "composition": extracted.get("composition", ""),
+            "pack_size": extracted.get("pack_size", ""),
+            "mrp": extracted.get("mrp", ""),
+            "storage": extracted.get("storage", ""),
+            "warnings": extracted.get("warnings", ""),
             "raw_text": raw_text,
             "mean_confidence": round(mean_conf, 3),
             "qr_batch_cross_matched": batch_matches,
-            "ocr_engine": f"gemini:{model}",
+            "ocr_engine": ocr_engine_used,
             "verdict_text": verdict_text,
         }
 
@@ -1341,14 +1363,22 @@ class TypographyOCREngine:
         b64_img = base64.b64encode(buf.getvalue()).decode("ascii")
 
         prompt = (
-            "You are a pharmaceutical packaging OCR engine. Read ALL printed text visible in this "
-            "medicine packaging image accurately without guessing or inventing text. "
+            "You are a pharmaceutical packaging OCR engine. Read and transcribe EVERY SINGLE WORD, "
+            "number, symbol, and line visible anywhere on this medicine packaging image without guessing. "
             "Return ONLY a JSON object with keys: "
-            "\"raw_text\" (string, exact transcribed text with newlines), "
-            "\"batch_no\" (string, printed batch/lot number or empty string), "
-            "\"expiry\" (string, printed expiry date or empty string), "
+            "\"raw_text\" (string, complete verbatim transcription of all text with newlines), "
+            "\"product_name\" (string, brand/medicine name or empty string), "
+            "\"manufacturer\" (string, manufacturer / marketed by or empty string), "
+            "\"composition\" (string, active ingredients and strengths or empty string), "
             "\"dosage\" (string, e.g. '500mg', or empty string), "
-            "\"license_no\" (string, printed license/reg number or empty string), "
+            "\"pack_size\" (string, e.g. '10 Tablets' / '100 ml', or empty string), "
+            "\"batch_no\" (string, printed batch/lot number or empty string), "
+            "\"mfg_date\" (string, printed manufacturing date or empty string), "
+            "\"expiry\" (string, printed expiry date or empty string), "
+            "\"mrp\" (string, printed MRP/price or empty string), "
+            "\"license_no\" (string, printed license/reg/NDC number or empty string), "
+            "\"storage\" (string, storage instructions or empty string), "
+            "\"warnings\" (string, warnings/schedule/cautions or empty string), "
             "\"mean_confidence\" (number 0.0-1.0 reflecting text legibility), "
             "\"typo_defect\" (string describing any spelling/print defect or empty string)."
         )
@@ -1377,7 +1407,6 @@ class TypographyOCREngine:
                 .get("text", "")
                 .strip()
             )
-            # Strip markdown code fences if present
             if text_out.startswith("```"):
                 text_out = re.sub(r'^```(?:json)?\s*|\s*```$', '', text_out, flags=re.DOTALL).strip()
             parsed_json = json.loads(text_out) if text_out else {}
@@ -1386,15 +1415,17 @@ class TypographyOCREngine:
 
         raw_text = str(parsed_json.get("raw_text", "") or "").strip()
         fallback = self._parse_label_text(raw_text) if raw_text else {}
-        return {
+        out: Dict[str, Any] = {
             "raw_text": raw_text,
-            "batch_no": str(parsed_json.get("batch_no") or fallback.get("batch_no", "") or "").strip(),
-            "expiry": str(parsed_json.get("expiry") or fallback.get("expiry", "") or "").strip(),
-            "dosage": str(parsed_json.get("dosage") or fallback.get("dosage", "") or "").strip(),
-            "license_no": str(parsed_json.get("license_no") or fallback.get("license_no", "") or "").strip(),
             "mean_confidence": float(parsed_json.get("mean_confidence", 0.90 if raw_text else 0.0) or 0.0),
             "typo_defect": str(parsed_json.get("typo_defect") or fallback.get("typo_defect") or "").strip(),
         }
+        for key in (
+            "product_name", "manufacturer", "composition", "dosage", "pack_size",
+            "batch_no", "mfg_date", "expiry", "mrp", "license_no", "storage", "warnings",
+        ):
+            out[key] = str(parsed_json.get(key) or fallback.get(key, "") or "").strip()
+        return out
 
     def _read_text_multipass(self, image: Image.Image) -> Dict[str, Any]:
         rgb = image.convert("RGB")
@@ -1517,16 +1548,56 @@ class TypographyOCREngine:
         if m:
             license_no = m.group(1).strip()
 
+        mrp = ""
+        m = re.search(r'(?:M\.?R\.?P\.?|PRICE)[:.\s₹$RS]*([0-9]+(?:\.[0-9]{1,2})?)', upper)
+        if m:
+            mrp = m.group(1).strip()
+
+        pack_size = ""
+        m = re.search(r'(\d+\s*(?:TAB(?:LET)?S?|CAP(?:SULE)?S?|ML|VIALS?|SACHETS?|STRIPS?)\b)', upper)
+        if m:
+            pack_size = m.group(1).strip()
+
+        manufacturer = ""
+        m = re.search(r'(?:MFD\.?\s*BY|MANUFACTURED\s*BY|MARKETED\s*BY)[:.\s-]*([^\n]{3,50})', upper)
+        if m:
+            manufacturer = m.group(1).strip()
+
+        composition = ""
+        m = re.search(r'(?:COMPOSITION|EACH\s+(?:TABLET|CAPSULE|ML)\s+CONTAINS)[:.\s-]*([^\n]{4,80})', upper)
+        if m:
+            composition = m.group(1).strip()
+
+        storage = ""
+        m = re.search(r'(?:STORE\s+[^\n]{4,70}|KEEP\s+(?:IN|AT)\s+[^\n]{4,60})', upper)
+        if m:
+            storage = m.group(0).strip()
+
+        warnings = ""
+        m = re.search(r'(?:SCHEDULE\s+[A-Z0-9]+[^\n]{0,50}|CAUTION[:.\s-]*[^\n]{4,70}|KEEP\s+OUT\s+OF\s+REACH[^\n]{0,40})', upper)
+        if m:
+            warnings = m.group(0).strip()
+
+        lines_clean = [ln.strip() for ln in text.splitlines() if ln.strip()]
+        product_name = lines_clean[0] if lines_clean else ""
+
         typo_defect = None
         if re.search(r'\bEXP[1I]RY\b|\bPARACETAM0L\b|\bTABIETS\b|[^\x20-\x7E\n]', upper):
             typo_defect = "Typographic substitution / garbled character pattern detected"
 
         return {
+            "product_name": product_name,
+            "manufacturer": manufacturer,
+            "composition": composition,
             "dosage": dosage,
+            "pack_size": pack_size,
             "batch_no": batch_no,
             "expiry": expiry,
             "mfg_date": mfg_date,
+            "mrp": mrp,
             "license_no": license_no,
+            "storage": storage,
+            "warnings": warnings,
             "typo_defect": typo_defect,
         }
 
