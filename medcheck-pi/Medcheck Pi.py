@@ -1462,7 +1462,7 @@ class MainWindow(QMainWindow):
             k_lbl.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
             k_lbl.setStyleSheet("color: #7FA7C4; border: none;")
             v_lbl = QLabel("—")
-            v_lbl.setFont(QFont("Segoe UI", 8.5, QFont.Weight.Bold))
+            v_lbl.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
             v_lbl.setStyleSheet("color: #ECF0F1; border: none;")
             v_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             cl.addWidget(k_lbl)
@@ -1487,7 +1487,7 @@ class MainWindow(QMainWindow):
 
         self.ocr_result_box = QTextEdit()
         self.ocr_result_box.setReadOnly(True)
-        self.ocr_result_box.setFont(QFont("Consolas", 8.5))
+        self.ocr_result_box.setFont(QFont("Consolas", 9))
         self.ocr_result_box.setStyleSheet(
             "background-color: #050B14; color: #D8E8F8; border: none; border-radius: 4px; padding: 4px;"
         )
